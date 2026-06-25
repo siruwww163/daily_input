@@ -1,0 +1,1 @@
+"""NutriAgent Streamlit frontend package."""

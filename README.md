@@ -33,9 +33,12 @@ The first development milestone includes:
 - A Claude-powered natural-language meal parser with validated JSON output.
 - A complete local-food meal logging workflow at `POST /meals/text`.
 - Food knowledge-base create, search, read, and update endpoints.
+- Nutrition Facts label upload and per-100g conversion.
+- Streamlit pages for meal logging, food management, label upload, and daily
+  nutrition status.
 
 Ordinary food-photo recognition, ingredient-list parsing, external nutrition
-APIs, and Streamlit pages are not implemented yet.
+APIs, and weekly analytics are not implemented yet.
 
 ## Project Structure
 
@@ -49,7 +52,7 @@ backend/app/
 ├── services/     # Future application workflows and calculations
 └── utils/        # Shared utilities
 
-frontend/         # Future Streamlit application
+frontend/         # Streamlit application and API client
 data/uploads/     # Uploaded images
 docs/             # Project documentation
 ```
@@ -74,13 +77,29 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
-Copy `.env.example` to `.env`. The default database setting is:
+Copy the environment template:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+On macOS or Linux:
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and configure:
 
 ```env
 DATABASE_URL=sqlite:///./data/nutriagent.db
-ANTHROPIC_API_KEY=your_api_key
+ANTHROPIC_API_KEY=sk-ant-your-key
 CLAUDE_MODEL=claude-haiku-4-5
+NUTRIAGENT_API_URL=http://127.0.0.1:8000
 ```
+
+`ANTHROPIC_API_KEY` is required for text parsing and Nutrition Facts OCR.
+Do not commit `.env`; it is excluded by `.gitignore`.
 
 ## Initialize the Database
 
@@ -93,16 +112,87 @@ python -m backend.app.database.init_db
 This creates `data/nutriagent.db`, all six tables, and the default single-user
 profile.
 
+Seed eight common foods for local testing:
+
+```bash
+python -m scripts.seed_foods
+```
+
+The seed script is idempotent: it creates missing seed foods and updates
+existing foods with the same names.
+
+## Test the Claude Parser
+
+Run one real Claude request without writing to SQLite:
+
+```bash
+python -m scripts.test_claude_parser
+```
+
+The script sends:
+
+```text
+今天午饭吃了番茄炒蛋250g，米饭150g
+```
+
+It exits successfully only when Claude returns a response that validates as
+the expected meal structure and can be serialized as valid JSON.
+
 ## Run the API
 
 ```bash
-uvicorn backend.app.main:app --reload
+python -m uvicorn backend.app.main:app --reload
 ```
 
 Open:
 
 - API health check: <http://127.0.0.1:8000/health>
 - Interactive API docs: <http://127.0.0.1:8000/docs>
+
+## Run the Streamlit Frontend
+
+Keep FastAPI running in the first terminal. Open a second terminal from the
+project root and run:
+
+```bash
+python -m streamlit run frontend/app.py
+```
+
+The frontend opens at <http://localhost:8501>.
+
+By default it connects to `http://127.0.0.1:8000`. Override the backend URL in
+`.env` when needed:
+
+```env
+NUTRIAGENT_API_URL=http://127.0.0.1:8000
+```
+
+The Streamlit application never imports the database layer or accesses SQLite
+directly. All data goes through FastAPI.
+
+### Manual End-to-End Test
+
+1. Copy `.env.example` to `.env` and add a valid Claude API key.
+2. Run `python -m backend.app.database.init_db`.
+3. Run `python -m scripts.seed_foods`.
+4. Run `python -m scripts.test_claude_parser` and confirm valid JSON is shown.
+5. Start FastAPI and Streamlit in separate terminals.
+6. Open **Food Database** and confirm the eight seeded foods are visible.
+7. Open **Log Meal** and enter:
+
+   ```text
+   今天午饭吃了番茄炒蛋250g，米饭150g
+   ```
+
+8. Confirm that the meal is logged and both meal totals and today's totals are
+   displayed.
+9. Enter a meal containing an unknown food and confirm that `needs_lookup`
+   lists the missing name without recording a partial meal.
+10. Open **Nutrition Label Upload**, upload a clear Nutrition Facts image, and
+    review the OCR result and per-100g conversion.
+11. Select **Save confirmed food** and confirm it appears in Food Database.
+12. Open **Daily Status** and verify goals, consumed amounts, remaining or
+    exceeded values, and progress bars.
 
 ## Food Management API
 
